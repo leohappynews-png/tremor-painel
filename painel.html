@@ -268,6 +268,9 @@ dialog.folha .f-pe { padding: 14px 22px 18px; display: flex; justify-content: fl
 .estado a { font-weight: 600; }
 .fb { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--grade); background: var(--branco); font-size: 13px; font-weight: 600; color: var(--tinta); display: inline-flex; align-items: center; gap: 6px; }
 .fb:hover { border-color: var(--grafite); }
+.fb.apr-b { background: var(--pena); border-color: var(--pena); color: #fff; }
+.fb:disabled { opacity: .55; }
+.fbs.apr { margin-top: 2px; }
 .fb[aria-pressed="true"] { background: var(--pena); border-color: var(--pena); color: #fff; }
 .detalhe { grid-column: 1 / -1; margin-top: 4px; background: var(--branco); border: 1px solid var(--linha); border-radius: 8px; padding: 14px 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; font-size: 13.5px; }
 .detalhe h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
@@ -754,8 +757,11 @@ if (typeof T === "undefined") {
     if (h.producao) estado += `<br>Na fila: <a href="fila.html#p-${h.producao.id}">${E(ESTADOS[h.producao.status] || h.producao.status)}</a>`;
     const fb = a ? a.feedback : h.feedback_livre;
     const botoes = a
-      ? (treme ? [["video", "Virou vídeo"], ["nao", "Não queria"]] : [["teria_querido", "Teria querido"], ["nao", "Não queria"]])
+      ? (treme ? [["video", "Bom aviso"], ["nao", "Não queria"]] : [["teria_querido", "Teria querido"], ["nao", "Não queria"]])
       : [["teria_querido", "Teria querido"]];
+    // v1.26 (30/11): "Bom aviso"/"Teria querido"/"Não queria" so calibram a regua e NAO levam nada para a fila.
+    // Aprovar de verdade = estes dois botoes (op aprovar -> monitor.producao -> fluxo P -> Livia).
+    const aprovar = h.producao ? "" : `<div class="fbs apr" role="group" aria-label="Aprovar ${E(h.codigo || "H-" + h.id)} para a fila"><button type="button" class="fb apr-b" data-ap="video">Fazer vídeo</button><button type="button" class="fb" data-ap="checar">Só checar</button></div>`;
     const sinais = [
       fontesPil(h),
       `<span class="pilula">${T.num(h.n_regioes)} ${h.n_regioes === 1 ? "região" : "regiões"}</span>`,
@@ -777,6 +783,7 @@ if (typeof T === "undefined") {
       </div>
       <div class="lado-h">${tr}<div class="estado">${estado}</div>
         <div class="fbs" role="group" aria-label="O que achou de ${E(h.codigo || "H-" + h.id)}">${botoes.map(([v, t]) => `<button type="button" class="fb" data-fb="${v}" aria-pressed="${fb === v}">${t}</button>`).join("")}</div>
+        ${aprovar}
       </div>
       <div class="detalhe" id="d-${h.id}" hidden></div>
     </article>`;
@@ -795,6 +802,20 @@ if (typeof T === "undefined") {
       const aberto = b.getAttribute("aria-expanded") === "true";
       if (aberto) { abertos.delete(id); b.setAttribute("aria-expanded", "false"); card.querySelector(".detalhe").hidden = true; }
       else { abertos.add(id); b.setAttribute("aria-expanded", "true"); abrirDetalhe(card, true); }
+      return;
+    }
+    if (b.dataset.ap) {   // v1.26: aprovar de verdade (entra na fila de producao)
+      const ac = b.dataset.ap; const grupo = card.querySelector(".apr");
+      card.querySelectorAll("[data-ap]").forEach(x => { x.disabled = true; });
+      try {
+        const r = await T.agir("aprovar", { historia_id: h.id, perfil_id: perfilId, acao: ac });
+        h.producao = { status: ac === "checar" ? "aprovada_checagem" : "aprovada", ramo: ac === "checar" ? "checar" : "video" };
+        if (grupo) grupo.outerHTML = `<p class="estado">Na fila: ${E(ESTADOS[h.producao.status])}</p>`;
+        T.aviso(`${h.codigo || "H-" + h.id}: ${ac === "checar" ? "só checagem" : "vídeo"} na fila. A Lívia pega em até 2 minutos.`);
+      } catch (e) {
+        card.querySelectorAll("[data-ap]").forEach(x => { x.disabled = false; });
+        T.aviso(`Não aprovou: ${e.message}`, true);
+      }
       return;
     }
     if (b.dataset.fb) {

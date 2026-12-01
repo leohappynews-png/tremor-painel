@@ -661,6 +661,7 @@ if (typeof T === "undefined") {
       selo = `<div class="p-conf">
         <button type="button" class="selo ok" data-hist="${+p.casou.historia_id}" aria-expanded="${abertos.has(p.id)}" aria-controls="ph-${p.id}">${I.ok}<span>Confirmado por ${T.num(n)} ${n === 1 ? "fonte" : "fontes"}</span>${I.seta}</button>
         <span class="p-casou"><span class="cod">${E(cod)}</span> ${E(p.casou.titulo || "")}</span>
+        <span class="p-aprova"><button type="button" class="btn" data-ap-h="${+p.casou.historia_id}" data-ap="video">Fazer vídeo</button> <button type="button" class="btn claro" data-ap-h="${+p.casou.historia_id}" data-ap="checar">Só checar</button></span>
         <div class="p-hist" id="ph-${p.id}" hidden></div></div>`;
     } else if (p.circulando_sem_confirmacao) {
       selo = `<div class="p-conf"><span class="selo circ">${I.onda}<span>Circulando sem confirmação</span></span>
@@ -681,7 +682,18 @@ if (typeof T === "undefined") {
     </article>`;
   }
 
-  function acao(ev) {
+  async function acao(ev) {
+    const ap = ev.target.closest("button[data-ap-h]");
+    if (ap) {   // v1.26: aprovar a noticia confirmada (entra na fila de producao; so quem tem veiculo confirmando)
+      const grupo = ap.closest(".p-aprova"); const hid = +ap.dataset.apH, ac = ap.dataset.ap;
+      grupo.querySelectorAll("button").forEach(x => { x.disabled = true; });
+      try {
+        await T.agir("aprovar", { historia_id: hid, perfil_id: perfilRef, acao: ac });
+        grupo.innerHTML = `<span class="p-casou">Na fila: ${ac === "checar" ? "só checar" : "vídeo"}. A Lívia pega em até 2 minutos.</span>`;
+        T.aviso(`H-${hid}: ${ac === "checar" ? "só checagem" : "vídeo"} na fila.`);
+      } catch (e) { grupo.querySelectorAll("button").forEach(x => { x.disabled = false; }); T.aviso(`Não aprovou: ${e.message}`, true); }
+      return;
+    }
     const b = ev.target.closest("button[data-hist]"); if (!b) return;
     const card = b.closest(".post"); const id = +card.dataset.id;
     if (b.getAttribute("aria-expanded") === "true") { abertos.delete(id); b.setAttribute("aria-expanded", "false"); card.querySelector(".p-hist").hidden = true; return; }

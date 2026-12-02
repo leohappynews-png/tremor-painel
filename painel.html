@@ -312,6 +312,23 @@ a.pilula.tg { min-height: 32px; text-decoration: none; color: var(--pena); borde
 a.pilula.tg svg { color: var(--pena); }
 a.pilula.tg:hover { background: var(--pena-fundo); }
 
+/* 02/12: bloco fixo de falecimentos confirmados (7 dias), no topo do Historico, todos os perfis */
+.fal-bloco { margin-bottom: 18px; background: var(--branco); border: 1px solid var(--grade); border-radius: var(--raio); padding: 14px 16px 12px; }
+.fal-bloco .dq-tit { margin-bottom: 10px; }
+.fal-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fal-item { display: grid; grid-template-columns: 52px 1fr; gap: 12px; align-items: start; padding: 9px 0; border-top: 1px solid var(--linha); }
+.fal-item:first-child { border-top: 0; padding-top: 0; }
+.fal-nota b { display: block; font: 600 22px/1 var(--mono); letter-spacing: -.03em; color: var(--tinta); }
+.fal-nota span { display: block; font-size: 11px; color: var(--grafite); margin-top: 3px; }
+.fal-nome { font-family: var(--serif); font-weight: 600; font-size: 17px; line-height: 1.25; }
+.fal-nome a { color: var(--tinta); text-decoration: none; background-image: linear-gradient(var(--grade), var(--grade)); background-size: 100% 1px; background-position: 0 100%; background-repeat: no-repeat; }
+.fal-nome a:hover { color: var(--pena); }
+.fal-quem { font-size: 12.5px; color: var(--grafite); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fal-meta { margin-top: 4px; font-size: 12.5px; color: var(--grafite); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.fal-vazio, .fal-mais { margin: 0; font-size: 13px; color: var(--grafite); }
+.fal-mais { margin-top: 8px; }
+.fal-noite { font-weight: 700; font-size: 11.5px; color: #1F4670; background: var(--pena-fundo); border: 1px solid #B9CDE2; border-radius: 10px; padding: 0 8px; }
+
 @media (max-width: 860px) {
   .registro { padding: 14px 14px 12px; }
   .dias .qual { min-width: 0; font-size: 13.5px; }
@@ -330,6 +347,11 @@ a.pilula.tg:hover { background: var(--pena-fundo); }
   .hist.destaque .nota b { font-size: 34px; }
   .hist.destaque .h-tit { font-size: 20px; }
   .fontes li { grid-template-columns: 1fr; gap: 0; }
+  .fal-bloco { padding: 12px 13px 10px; }
+  .fal-item { grid-template-columns: 44px 1fr; gap: 10px; }
+  .fal-nota b { font-size: 20px; }
+  .fal-nome { font-size: 16px; }
+  .fal-quem { white-space: normal; }
 }
 
 </style>
@@ -580,7 +602,7 @@ if (typeof T === "undefined") {
   const ESTADOS = { aprovada: "aprovada, indo para a checagem", aprovada_checagem: "só checar, indo para a checagem", checagem: "em checagem",
     checada: "checada", roteiro: "no roteiro", edicao: "na edição", revisao: "prévia esperando você", publicada: "publicada",
     ignorada: "ignorada", expirada: "expirou sem resposta", inconclusiva: "checagem inconclusiva", devolvida: "devolvida para ajuste", arquivada: "arquivada" };
-  let perfis = [], perfilId = null, diaSel = null, dados = null, filtro = "todas", mostrar = 30;
+  let perfis = [], perfilId = null, diaSel = null, dados = null, fal = null, filtro = "todas", mostrar = 30;
   const abertos = new Set();
 
   T.iniciar(async (resumo) => {
@@ -598,7 +620,10 @@ if (typeof T === "undefined") {
     const alvo = document.getElementById("conteudo");
     alvo.setAttribute("aria-busy", "true");
     try {
-      dados = await T.ler("historias", { dia: diaSel, perfil_id: perfilId });
+      // 02/12: bloco fixo de falecimentos (7 dias) para todos os perfis; se ele falhar, o Historico abre do mesmo jeito
+      const pedidoFal = (fal && !fal.erro) ? Promise.resolve(fal) : T.ler("falecimentos", { dias: 7 }).catch(e => ({ erro: (e && e.message) || "erro desconhecido" }));
+      const [d, f] = await Promise.all([T.ler("historias", { dia: diaSel, perfil_id: perfilId }), pedidoFal]);
+      dados = d; fal = f;
       desenhar(true);
     } catch (e) {
       alvo.innerHTML = `<div class="estado-tela"><h2>Não consegui ler as histórias</h2><p>${E(e.message)}</p><p><button class="btn claro" type="button" id="de-novo">Tentar de novo</button></p></div>`;
@@ -612,6 +637,41 @@ if (typeof T === "undefined") {
     diaSel = d.toISOString().slice(0, 10); abertos.clear(); mostrar = 30;
     const u = new URL(location.href); if (ehHoje()) u.searchParams.delete("dia"); else u.searchParams.set("dia", diaSel); history.replaceState(null, "", u);
     carregar();
+  }
+
+  // 02/12 (ordem do Léo): morte confirmada de figura mundial não pode sumir de madrugada (caso Buffett, 01/12 23:10: apareceu 0 em "Hoje").
+  // Bloco fixo no topo, todos os perfis, lê r=falecimentos (7 dias). Só os CONFIRMADOS entram: boato (circulando, um veículo) fica de fora.
+  const diaMais = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  function quandoConf(iso, ref) {   // "hoje", "ontem" ou "em 30/11", em relação ao dia ref (AAAA-MM-DD)
+    const d = T.diaISO(new Date(iso));
+    return d === ref ? "hoje" : d === diaMais(ref, -1) ? "ontem" : "em " + T.dia(iso);
+  }
+  // a primeira_vez de uma história de falecimento é inventada (meio-dia do dia da morte): no cartão vale a hora da CONFIRMAÇÃO
+  function confFal(h) {
+    const em = h.falecimento && h.falecimento_confirmado_em; if (!em) return null;
+    const q = quandoConf(em, diaSel), hh = T.hora(em);
+    return { txt: `confirmada ${q === "hoje" ? "" : q + " "}às ${hh}`, noite: q === "ontem" && parseInt(hh, 10) >= 18 };
+  }
+  function itemFal(f, hoje) {
+    const nota = f.nota != null && isFinite(+f.nota) ? Math.round(+f.nota) : "–";
+    const fontes = Array.isArray(f.fontes) ? f.fontes : [];
+    const url = T.urlSegura((f.link && f.link.url) || (fontes.find(x => x.url && !/news\.google\.com/.test(x.url)) || fontes.find(x => x.url) || {}).url);
+    const nv = +f.n_veiculos || 0;
+    return `<li class="fal-item"><div class="fal-nota"><b>${nota}</b><span>nota</span></div><div>
+      <div class="fal-nome">${url ? `<a href="${E(url)}" target="_blank" rel="noopener noreferrer">${E(f.nome)}</a>` : E(f.nome)}</div>
+      ${f.quem_era ? `<div class="fal-quem">${E(f.quem_era)}</div>` : ""}
+      <div class="fal-meta">${f.codigo ? `<span class="cod">${E(f.codigo)}</span>` : ""}<span>${nv} ${nv === 1 ? "veículo" : "veículos"}</span>${f.confirmado_em ? `<span>confirmada ${quandoConf(f.confirmado_em, hoje)} às ${T.hora(f.confirmado_em)}</span>` : ""}</div>
+    </div></li>`;
+  }
+  function blocoFal() {
+    if (!fal) return "";
+    const ic = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>`;
+    const cab = `<section class="fal-bloco" aria-labelledby="fal-tit"><h2 class="dq-tit" id="fal-tit">${ic}Falecimentos confirmados · 7 dias</h2>`;
+    if (fal.erro) return `${cab}<p class="fal-vazio">Não consegui ler os falecimentos agora (${E(fal.erro)}). O resto do Histórico está logo abaixo.</p></section>`;
+    const lista = (fal.falecimentos || []).filter(f => f.confirmado === true).sort((a, b) => new Date(b.confirmado_em || 0) - new Date(a.confirmado_em || 0));
+    if (!lista.length) return `${cab}<p class="fal-vazio">Nenhum falecimento confirmado nos últimos 7 dias.</p></section>`;
+    const hoje = T.diaISO(new Date(T.resumo.agora || Date.now()));
+    return `${cab}<ul class="fal-lista">${lista.slice(0, 10).map(f => itemFal(f, hoje)).join("")}</ul>${lista.length > 10 ? `<p class="fal-mais">e mais ${lista.length - 10} nos últimos 7 dias</p>` : ""}</section>`;
   }
 
   function classe(h) {
@@ -636,6 +696,7 @@ if (typeof T === "undefined") {
     const limite = new Date(T.resumo.agora || Date.now()); limite.setUTCDate(limite.getUTCDate() - 13);
 
     alvo.innerHTML = `
+      ${blocoFal()}
       ${top ? `<section class="destaque-wrap" aria-labelledby="dq-tit">
         <h2 class="dq-tit" id="dq-tit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h5l2-6 3 12 2.5-9 1.5 3H22"/></svg>${top.inedito ? "Inédito: no topo de todos os perfis" : `A mais forte do perfil ${ehHoje() ? "hoje" : "neste dia"}`}</h2>
         ${cartao(top, perfil, sombra, true)}</section>` : ""}
@@ -743,6 +804,7 @@ if (typeof T === "undefined") {
     const link = h.link && T.urlSegura(h.link.url);
     const nota = notaDe(h);
     const tr2 = T.traducao(h);
+    const cf = confFal(h);
     const curto = T.nomeCurto(perfil.nome || "");
     const rotNota = (h.nota_perfil != null || a) ? (curto.length <= 10 ? `nota ${E(curto)}` : "nota do perfil") : "nota global";   // nome longo nao cabe na coluna do celular
     // traco da historia: artigos novos por foto de 30 min; treme onde dobra sobre a media anterior
@@ -774,7 +836,7 @@ if (typeof T === "undefined") {
     return `<article class="hist${treme ? " treme" : ""}${destaque ? " destaque" : ""}${h.inedito ? " ined" : ""}" id="h-${h.id}" data-id="${h.id}">
       <div class="nota"><b>${Math.round(nota)}</b><span>${rotNota}</span></div>
       <div>
-        <div class="h-meta">${ined}<span class="cod">${E(h.codigo || "H-" + h.id)}</span><span>detectada ${T.hora(h.primeira_vez)}</span>${h.tema_nome ? `<span>${E(h.tema_nome)}</span>` : ""}${h.status !== "ativa" ? `<span>esfriou</span>` : ""}${tr2.traduzido ? "" : `<span class="nao-trad" title="A IA ainda não classificou esta história: o título está como veio da fonte.">não traduzido</span>`}</div>
+        <div class="h-meta">${ined}<span class="cod">${E(h.codigo || "H-" + h.id)}</span><span>${cf ? E(cf.txt) : "detectada " + T.hora(h.primeira_vez)}</span>${cf && cf.noite ? `<span class="fal-noite">de ontem à noite</span>` : ""}${h.tema_nome ? `<span>${E(h.tema_nome)}</span>` : ""}${h.status !== "ativa" ? `<span>esfriou</span>` : ""}${tr2.traduzido ? "" : `<span class="nao-trad" title="A IA ainda não classificou esta história: o título está como veio da fonte.">não traduzido</span>`}</div>
         <h3 class="h-tit"${tr2.traduzido ? ' lang="pt-BR"' : ""}>${link ? `<a href="${E(link)}" target="_blank" rel="noopener noreferrer">${E(h.titulo)}</a>` : E(h.titulo)}</h3>
         ${tr2.original ? `<p class="h-orig">Original: <span>${E(tr2.original)}</span></p>` : ""}
         ${h.inedito ? `<p class="ined-motivo" id="im-${h.id}"${destaque ? "" : " hidden"}><b>Por que é inédito:</b> ${E(h.inedito_motivo || "duas ou mais fontes diferentes dizem que é a primeira vez, e a IA confirmou.")}</p>` : ""}

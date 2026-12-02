@@ -543,6 +543,8 @@ if (typeof T === "undefined") {
   const VEREDITO = { verdadeiro: "Verdadeiro", falso: "Falso", enganoso: "Enganoso", inconclusivo: "Inconclusivo" };
   const QUEM = { livia: "Lívia", renata: "Renata", nanda: "Nanda", claudinho: "Claudinho" };
   let d = null, agora = Date.now();
+  // 02/12 (Igor, ordem do Léo): a API manda pausa.ativa/motivo quando a Lívia não está atendendo a fila.
+  const pausaAtiva = () => !!(d && d.pausa && d.pausa.ativa);
 
   T.iniciar(async (resumo) => { agora = Date.parse(resumo.agora) || Date.now(); await carregar(); });
 
@@ -567,8 +569,11 @@ if (typeof T === "undefined") {
     const fora = itens.filter(i => FORA[i.status]).sort((a, b) => new Date(b.atualizado_em) - new Date(a.atualizado_em));
     const andando = cols.slice(0, 5).reduce((n, x) => n + x.its.length, 0);
     const temPrevia = cols[4].its.length > 0;
+    const pausa = pausaAtiva() ? (d.pausa.motivo || "A Lívia não está atendendo; avise o Léo.") : null;
     alvo.innerHTML = `
-    ${andando ? "" : `<div class="faixa faixa-fila"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B5C8E" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg>
+    ${pausa ? `<div class="faixa faixa-fila" role="status"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B5C8E" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <div><b>Fila em pausa: esperando alguém acordar a Lívia.</b> ${E(pausa)}${andando ? "" : " Nenhuma peça andando agora."} <a href="painel.html">Ver o histórico</a></div></div>` : ""}
+    ${andando || pausa ? "" : `<div class="faixa faixa-fila"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B5C8E" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg>
       <div><b>Nenhuma peça andando agora.</b> Quando você escolher "Fazer vídeo" ou "Só checar" num alerta, a história entra em Aprovada e anda sozinha pelas etapas. <a href="painel.html">Ver o histórico</a></div></div>`}
     <p class="dica-arrastar" aria-hidden="true">Arraste para o lado para ver as 6 etapas</p>
     <div class="quadro${temPrevia ? " com-previa" : ""}" tabindex="0" role="region" aria-label="Quadro da fila de produção, 6 etapas">
@@ -591,6 +596,7 @@ if (typeof T === "undefined") {
     return ev ? ev.em : i.atualizado_em;
   }
   function relogio(i) {
+    if (pausaAtiva() && i.dono_etapa === "livia") return "";  // em pausa o aviso é a linha "esperando alguém acordar a Lívia", não "prazo estourou"
     if (!i.sla_ate || !["checagem", "roteiro", "edicao"].includes(i.status)) return "";
     const falta = Math.round((new Date(i.sla_ate) - agora) / 60000);
     const icone = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
@@ -598,7 +604,8 @@ if (typeof T === "undefined") {
   }
   function metaTxt(i) {
     const partes = [i.ramo === "checar" ? "Só checar" : "Vídeo"];
-    if (i.status === "aprovada" || i.status === "aprovada_checagem") partes.push("esperando a checagem começar");
+    if (i.status === "aprovada" || i.status === "aprovada_checagem") partes.push(pausaAtiva() ? "esperando alguém acordar a Lívia" : "esperando a checagem começar");
+    else if (i.dono_etapa === "livia" && pausaAtiva()) partes.push("esperando alguém acordar a Lívia");
     else if (i.dono_etapa) partes.push("com " + (QUEM[i.dono_etapa] || i.dono_etapa));
     if (i.status === "devolvida") partes.push(`devolvida para ajuste (${i.voltas} de 2)`);
     return `${partes.join(" · ")}<br>entrou ${T.haQuanto(entrou(i), agora)}`;
